@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Iron‑Man Style Helmet — Three.js</title>
+  <style>
+    html,body{height:100%;margin:0;background:#0a0a0f}
+    #container{width:100%;height:100%;display:block}
+    .ui{position: absolute; left: 12px; top: 12px; color:#ddd; font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial; background:rgba(0,0,0,0.35); padding:8px 10px; border-radius:8px}
+    a{color:#8bd3ff}
+  </style>
+</head>
+<body>
+  <div id="container"></div>
+  <div class="ui">3D Iron‑Man‑style helmet — use mouse to orbit. <br>Press <strong>W</strong> to toggle wireframe.</div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.module.js';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/controls/OrbitControls.js';
+    import { EffectComposer } from 'https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/postprocessing/UnrealBloomPass.js';
+
+    const container = document.getElementById('container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05050a);
+
+    const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 100);
+    camera.position.set(0, 1.2, 4);
+
+    const renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.physicallyCorrectLights = true;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    // Lights
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x080820, 0.6);
+    scene.add(hemi);
+
+    const rim = new THREE.DirectionalLight(0xffe7d6, 0.9);
+    rim.position.set(-5, 5, 2);
+    scene.add(rim);
+
+    const fill = new THREE.PointLight(0xffb27a, 0.6, 10);
+    fill.position.set(2, 1.5, 2);
+    scene.add(fill);
+
+    // Materials
+    const goldMat = new THREE.MeshStandardMaterial({color:0xff6f2a, metalness:1, roughness:0.25, emissive:0x000000, envMapIntensity:1});
+    const redMat = new THREE.MeshStandardMaterial({color:0x8b0000, metalness:1, roughness:0.35});
+    const faceMat = new THREE.MeshStandardMaterial({color:0xffcc99, metalness:0.95, roughness:0.15});
+    const eyeMat = new THREE.MeshStandardMaterial({color:0xffffff, emissive:0x7be7ff, emissiveIntensity:2, roughness:0.2});
+
+    // Create a stylized helmet by composing several meshes
+    const helmet = new THREE.Group();
+
+    // Main head shell (warped sphere)
+    const outerGeo = new THREE.SphereGeometry(1.05, 64, 64);
+    // deform vertices to create chin and forehead
+    for(let i=0;i<outerGeo.attributes.position.count;i++){
+      const v = new THREE.Vector3().fromBufferAttribute(outerGeo.attributes.position, i);
+      // pull chin down
+      if(v.y < -0.2){ v.y *= 1.25; v.z *= 1.02; }
+      // flatten sides a bit
+      v.x *= 1.02 - (Math.abs(v.z)*0.06);
+      outerGeo.attributes.position.setXYZ(i, v.x, v.y, v.z);
+    }
+    outerGeo.computeVertexNormals();
+    const outer = new THREE.Mesh(outerGeo, redMat);
+    outer.scale.set(1,1.08,1);
+    helmet.add(outer);
+
+    // Faceplate - slightly inset
+    const faceGeo = new THREE.SphereGeometry(0.92, 64, 64);
+    for(let i=0;i<faceGeo.attributes.position.count;i++){
+      const v = new THREE.Vector3().fromBufferAttribute(faceGeo.attributes.position, i);
+      // pull front out slightly
+      const frontPull = Math.max(0, v.z);
+      v.z += frontPull * 0.05;
+      // create chin taper
+      if(v.y < -0.3) v.y *= 1.15;
+      faceGeo.attributes.position.setXYZ(i, v.x, v.y, v.z);
+    }
+    faceGeo.computeVertexNormals();
+    const face = new THREE.Mesh(faceGeo, goldMat);
+    face.position.z = 0.02;
+    face.scale.set(1, 1, 0.98);
+    helmet.add(face);
+
+    // Cheek plates (extruded look) - two thin boxes angled
+    const cheekGeo = new THREE.BoxGeometry(0.22, 0.48, 0.18);
+    const leftCheek = new THREE.Mesh(cheekGeo, goldMat);
+    leftCheek.position.set(-0.45, -0.05, 0.16);
+    leftCheek.rotation.set(0,0.25, -0.1);
+    const rightCheek = leftCheek.clone();
+    rightCheek.position.x = 0.45; rightCheek.rotation.set(0,-0.25,0.1);
+    helmet.add(leftCheek, rightCheek);
+
+    // Jaw plates
+    const jawGeo = new THREE.BoxGeometry(0.9, 0.25, 0.2);
+    const jaw = new THREE.Mesh(jawGeo, goldMat);
+    jaw.position.set(0, -0.45, 0.18);
+    jaw.rotation.x = 0.05;
+    helmet.add(jaw);
+
+    // Eye slits (thin boxes with emissive material)
+    const eyeGeo = new THREE.BoxGeometry(0.22, 0.06, 0.02);
+    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+    leftEye.position.set(-0.26, 0.16, 0.75);
+    const rightEye = leftEye.clone(); rightEye.position.x = 0.26;
+    helmet.add(leftEye, rightEye);
+
+    // Visor ridge
+    const ridgeGeo = new THREE.BoxGeometry(0.06, 0.02, 0.9);
+    const ridge = new THREE.Mesh(ridgeGeo, goldMat);
+    ridge.position.set(0, 0.32, 0.05);
+    ridge.rotation.set(0.08,0,0);
+    helmet.add(ridge);
+
+    // Subtle bevels and details using torus
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.02, 8, 60), goldMat);
+    ring.rotation.x = Math.PI/2.6;
+    ring.position.set(0,0.05,0.25);
+    helmet.add(ring);
+
+    helmet.scale.set(1.25,1.25,1.25);
+    scene.add(helmet);
+
+    // Ground reflection subtle
+    const groundGeo = new THREE.PlaneGeometry(10,10);
+    const groundMat = new THREE.MeshStandardMaterial({color:0x03030a, metalness:0.4, roughness:0.6});
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI/2;
+    ground.position.y = -1.2;
+    scene.add(ground);
+
+    // Environment map using a simple PMREM from a neutral color (gives highlights)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    // small procedural env via CubeTexture with subtle colors
+    const loader = new THREE.CubeTextureLoader();
+    const envTex = loader.load([
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABBAEAk0m8HgAAAABJRU5ErkJggg=='
+    ]);
+    scene.environment = envTex;
+
+    // Postprocessing bloom
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.4, 0.85);
+    composer.addPass(bloom);
+
+    // Controls
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 2.2;
+    controls.maxDistance = 8;
+
+    // Animation params
+    let clock = new THREE.Clock();
+    function animate(){
+      const t = clock.getElapsedTime();
+      // idle breathing / subtle tilt animation
+      helmet.rotation.y = Math.sin(t * 0.4) * 0.08;
+      helmet.rotation.x = Math.sin(t * 0.18) * 0.025;
+      helmet.position.y = Math.sin(t * 0.6) * 0.01;
+
+      // pulse eyes emissive
+      const pulse = (Math.sin(t * 3) + 1) / 2 * 0.9 + 0.2;
+      eyeMat.emissiveIntensity = pulse * 1.8;
+
+      controls.update();
+      composer.render();
+      requestAnimationFrame(animate);
+    }
+    animate();
+
+    // Interaction: wireframe toggle
+    window.addEventListener('keydown', (e)=>{
+      if(e.key.toLowerCase() === 'w'){
+        [redMat, goldMat, faceMat, jaw.material].forEach(m=>{ if(m) m.wireframe = !m.wireframe; });
+      }
+    });
+
+    // Resize
+    window.addEventListener('resize', ()=>{
+      camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    });
+
+    // Helpful hint: simple screenshot key
+    window.addEventListener('keydown', (e)=>{
+      if(e.key === 'p'){
+        renderer.domElement.toBlob(b=>{
+          const url = URL.createObjectURL(b);
+          const a = document.createElement('a'); a.href = url; a.download = 'helmet.png'; a.click();
+        });
+      }
+    });
+
+  </script>
+</body>
+</html>
